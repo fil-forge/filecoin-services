@@ -5,9 +5,9 @@
 # 0. FVM precompile mocks (for burn/pay operations)
 # 1. MockUSDFC token
 # 2. SessionKeyRegistry
-# 3. PDPVerifier (implementation + proxy)
-# 4. FilecoinPayV1
-# 5. ServiceProviderRegistry (implementation + proxy)
+# 3. ServiceProviderRegistry (implementation + proxy)
+# 4. PDPVerifier (implementation + proxy), which pins the registry in its constructor
+# 5. FilecoinPayV1
 # 6. FilecoinWarmStorageService: the modules josuke.json lists, their migration and
 #    the ERC-8167 dispatcher behind the proxy (script/FWSSDeploy.s.sol). The proxy
 #    serves the StateView reads itself.
@@ -227,27 +227,27 @@ SESSION_KEY_REGISTRY_ADDRESS=$(deploy "SessionKeyRegistry" "lib/session-key-regi
 
 echo
 echo "=========================================="
-echo "Step 3: Deploy PDPVerifier"
+echo "Step 3: Deploy ServiceProviderRegistry"
+echo "=========================================="
+REGISTRY_IMPL=$(deploy "ServiceProviderRegistry Implementation" "src/ServiceProviderRegistry.sol:ServiceProviderRegistry" 1)
+REGISTRY_INIT_DATA=$(cast calldata "initialize()")
+SERVICE_PROVIDER_REGISTRY_PROXY_ADDRESS=$(deploy_proxy "ServiceProviderRegistry" "$REGISTRY_IMPL" "$REGISTRY_INIT_DATA")
+
+echo
+echo "=========================================="
+echo "Step 4: Deploy PDPVerifier"
 echo "=========================================="
 # PDPVerifier builds with its own foundry.toml (optimizer_runs = 1); built with
 # the service contracts' settings it exceeds the EIP-170 contract size limit.
-VERIFIER_IMPL=$(cd lib/pdp && deploy "PDPVerifier Implementation" "src/PDPVerifier.sol:PDPVerifier" 1 "$CHALLENGE_FINALITY")
+VERIFIER_IMPL=$(cd lib/pdp && deploy "PDPVerifier Implementation" "src/PDPVerifier.sol:PDPVerifier" 1 "$CHALLENGE_FINALITY" "$SERVICE_PROVIDER_REGISTRY_PROXY_ADDRESS")
 INIT_DATA=$(cast calldata "initialize()")
 PDP_VERIFIER_ADDRESS=$(deploy_proxy "PDPVerifier" "$VERIFIER_IMPL" "$INIT_DATA")
 
 echo
 echo "=========================================="
-echo "Step 4: Deploy FilecoinPayV1"
+echo "Step 5: Deploy FilecoinPayV1"
 echo "=========================================="
 PAYMENTS_CONTRACT_ADDRESS=$(deploy "FilecoinPayV1" "lib/fws-payments/src/FilecoinPayV1.sol:FilecoinPayV1")
-
-echo
-echo "=========================================="
-echo "Step 5: Deploy ServiceProviderRegistry"
-echo "=========================================="
-REGISTRY_IMPL=$(deploy "ServiceProviderRegistry Implementation" "src/ServiceProviderRegistry.sol:ServiceProviderRegistry" 1)
-REGISTRY_INIT_DATA=$(cast calldata "initialize()")
-SERVICE_PROVIDER_REGISTRY_PROXY_ADDRESS=$(deploy_proxy "ServiceProviderRegistry" "$REGISTRY_IMPL" "$REGISTRY_INIT_DATA")
 
 echo
 echo "=========================================="

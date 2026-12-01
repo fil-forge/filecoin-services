@@ -168,9 +168,9 @@ cat deployed-addresses.json
 **Deployed contracts:**
 - MockUSDFC (ERC20 token)
 - SessionKeyRegistry
+- ServiceProviderRegistry (proxy)
 - PDPVerifier (proxy)
 - FilecoinPayV1
-- ServiceProviderRegistry (proxy)
 - FilecoinWarmStorageService (proxy), deployed by `script/FWSSDeploy.s.sol`: the
   modules `josuke.json` lists, their migration and the ERC-8167 dispatcher
   (`FWSSDispatcher`). The proxy serves the StateView reads itself, so
