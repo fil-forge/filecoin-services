@@ -26,6 +26,22 @@ type CreateDataSet struct {
 	Metadata        []MetadataEntry `json:"metadata"`
 }
 
+// CreateDataSetWithStorageTermsPrimaryType is the EIP-712 primary type FWSS
+// v1.6.0 and later verify for a data set created under an explicit storage
+// terms record. It is the type to sign whenever the create extraData carries
+// a storage terms ID, including the all-zero ID.
+const CreateDataSetWithStorageTermsPrimaryType = "CreateDataSetWithStorageTerms"
+
+// CreateDataSetWithStorageTerms mirrors the contract's
+// CreateDataSetWithStorageTerms struct. StorageTermsId is the 32-byte ID of a
+// registered storage terms record; the all-zero ID selects the legacy record.
+type CreateDataSetWithStorageTerms struct {
+	ClientDataSetId *big.Int        `json:"clientDataSetId"`
+	Payee           common.Address  `json:"payee"`
+	Metadata        []MetadataEntry `json:"metadata"`
+	StorageTermsId  common.Hash     `json:"storageTermsId"`
+}
+
 type Cid struct {
 	Data []byte `json:"data"`
 }
@@ -67,6 +83,12 @@ var EIP712Types = apitypes.Types{
 		{Name: "clientDataSetId", Type: "uint256"},
 		{Name: "payee", Type: "address"},
 		{Name: "metadata", Type: "MetadataEntry[]"},
+	},
+	CreateDataSetWithStorageTermsPrimaryType: {
+		{Name: "clientDataSetId", Type: "uint256"},
+		{Name: "payee", Type: "address"},
+		{Name: "metadata", Type: "MetadataEntry[]"},
+		{Name: "storageTermsId", Type: "bytes32"},
 	},
 	"Cid": {
 		{Name: "data", Type: "bytes"},
@@ -114,6 +136,44 @@ func GetDomain(chainId *big.Int, verifyingContract common.Address) apitypes.Type
 		ChainId:           (*math.HexOrDecimal256)(chainId),
 		VerifyingContract: verifyingContract.Hex(),
 	}
+}
+
+// CreateDataSetWithStorageTermsMessage builds the EIP-712 message for
+// CreateDataSetWithStorageTerms in the form GetMessageHash and HashStruct
+// accept. The storage terms ID is a fixed 32-byte value, so an ID with leading
+// zero bytes and the all-zero ID are encoded exactly as given.
+func CreateDataSetWithStorageTermsMessage(
+	clientDataSetId *big.Int,
+	payee common.Address,
+	metadata []MetadataEntry,
+	storageTermsId [32]byte,
+) map[string]interface{} {
+	metadataArray := make([]interface{}, len(metadata))
+	for i, entry := range metadata {
+		metadataArray[i] = map[string]interface{}{
+			"key":   entry.Key,
+			"value": entry.Value,
+		}
+	}
+	return map[string]interface{}{
+		"clientDataSetId": clientDataSetId,
+		"payee":           payee.Hex(),
+		"metadata":        metadataArray,
+		"storageTermsId":  storageTermsId[:],
+	}
+}
+
+// GetCreateDataSetWithStorageTermsHash returns the EIP-712 digest a
+// CreateDataSetWithStorageTerms signature signs under the given domain.
+func GetCreateDataSetWithStorageTermsHash(
+	domain apitypes.TypedDataDomain,
+	clientDataSetId *big.Int,
+	payee common.Address,
+	metadata []MetadataEntry,
+	storageTermsId [32]byte,
+) ([]byte, error) {
+	message := CreateDataSetWithStorageTermsMessage(clientDataSetId, payee, metadata, storageTermsId)
+	return GetMessageHash(domain, CreateDataSetWithStorageTermsPrimaryType, message)
 }
 
 func HashStruct(primaryType string, data interface{}) ([]byte, error) {

@@ -17,6 +17,7 @@ var (
 	stringArrayType, _    = abi.NewType("string[]", "", nil)
 	stringDoubleArrayType, _ = abi.NewType("string[][]", "", nil)
 	bytesType, _          = abi.NewType("bytes", "", nil)
+	bytes32Type, _        = abi.NewType("bytes32", "", nil)
 
 	// Parse contract ABI once at startup
 	serviceContractABI *abi.ABI
@@ -79,6 +80,39 @@ func (e *ExtraDataEncoder) EncodeCreateDataSetExtraData(
 	}
 
 	return arguments.Pack(payer, clientDataSetId, keys, values, signatureBytes)
+}
+
+// EncodeCreateDataSetWithStorageTermsExtraData encodes the six-field extraData
+// for a dataSetCreated callback that selects a storage terms record.
+// Format matches: abi.encode(address payer, uint256 clientDataSetId,
+// string[] keys, string[] values, bytes signature, bytes32 storageTermsId).
+// The keys offset in word 2 is 192, which FWSS reads as the storage terms
+// variant, and the ID sits in word 5. The signature must be over the
+// CreateDataSetWithStorageTerms type with the same ID, including the all-zero ID.
+func (e *ExtraDataEncoder) EncodeCreateDataSetWithStorageTermsExtraData(
+	payer common.Address,
+	clientDataSetId *big.Int,
+	metadata []MetadataEntry,
+	signature *AuthSignature,
+	storageTermsId [32]byte,
+) ([]byte, error) {
+	keys, values := MetadataToStringSlices(metadata)
+
+	signatureBytes, err := signature.Marshal()
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal signature: %w", err)
+	}
+
+	arguments := abi.Arguments{
+		{Type: addressType},     // payer
+		{Type: uint256Type},     // clientDataSetId
+		{Type: stringArrayType}, // metadataKeys
+		{Type: stringArrayType}, // metadataValues
+		{Type: bytesType},       // signature
+		{Type: bytes32Type},     // storageTermsId
+	}
+
+	return arguments.Pack(payer, clientDataSetId, keys, values, signatureBytes, storageTermsId)
 }
 
 // EncodeAddPiecesExtraData encodes the extraData for piecesAdded callback
