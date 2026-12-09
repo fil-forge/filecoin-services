@@ -1,8 +1,10 @@
 # ADR 0001: Run a separate FWSS deployment built from upstream code
 
-- **Status:** Accepted
+- **Status:** Superseded by [FWSS operations run from an upstream release](https://github.com/fil-forge/infra-central/blob/main/docs/decisions/2026-12-fwss-operations-from-upstream.md) in infra-central
 - **Date:** 2026-10-07
 - **Decided by:** Filecoin Foundation (FF)
+
+This record is superseded. Forge runs its FWSS proxies from unmodified upstream releases, with the deployment record and runbook in infra-central, and this fork takes no contract changes. Upstream v1.7.0 sets the service commission to zero, so the commission planned below does not apply.
 
 ## Decision
 
