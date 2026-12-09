@@ -28,7 +28,7 @@ make test               # go test ./...
 make test-abi           # Verify bindings match current ABIs
 ```
 
-Prerequisites: Foundry, jq (1.7+), git submodules, and `abigen` (`go install github.com/ethereum/go-ethereum/cmd/abigen@latest`) for Go codegen.
+Prerequisites: Foundry, jq (1.7+), git submodules, and `abigen` at the go-ethereum version pinned in `go/go.mod` (`cd go && go install github.com/ethereum/go-ethereum/cmd/abigen@$(go list -m -f '{{.Version}}' github.com/ethereum/go-ethereum)`) for Go codegen. A newer `abigen` emits bindings that do not compile against the pinned library.
 
 ## Structure
 
@@ -60,9 +60,12 @@ go/                    # Module: github.com/fil-forge/filecoin-services/go
   bindings/            # abigen-generated contract bindings: warm storage service + state view,
                        #   service provider registry, payments, pdp_verifier,
                        #   pdp_proving_schedule, session_key_registry, common_types
-  eip712/              # EIP-712 types + signing: types.go (CreateDataSet, AddPieces,
-                       #   SchedulePieceRemovals, DeleteDataSet, MetadataEntry, Cid, PieceMetadata),
-                       #   signature.go, extradata.go; see CONTRACT_ABI_INTEGRATION.md
+  eip712/              # EIP-712 types + signing: types.go (CreateDataSet,
+                       #   CreateDataSetWithStorageTerms, AddPieces, SchedulePieceRemovals,
+                       #   DeleteDataSet, MetadataEntry, Cid, PieceMetadata), signature.go,
+                       #   extradata.go (five-field legacy and six-field storage terms create
+                       #   payloads); testdata/ holds upstream v1.7.0 signature vectors;
+                       #   see CONTRACT_ABI_INTEGRATION.md
   evmerrors/           # Generated typed Go errors + selector-based decoding from contract ABIs
     cmd/error-binding-generator/   # Code generator tool
   generate.sh          # Combined codegen script driven by go/Makefile
