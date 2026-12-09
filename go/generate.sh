@@ -27,7 +27,8 @@ echo ""
 echo "Checking dependencies..."
 if ! command -v abigen &> /dev/null; then
     echo "Error: abigen not found. Please install go-ethereum tools."
-    echo "Run: go install github.com/ethereum/go-ethereum/cmd/abigen@latest"
+    echo "Install the go-ethereum version from go/go.mod, for example:"
+    echo "Run: go install github.com/ethereum/go-ethereum/cmd/abigen@\$(go list -m -f '{{.Version}}' github.com/ethereum/go-ethereum)"
     exit 1
 fi
 

@@ -26,8 +26,10 @@ jobs:
 
       - name: Install Go tools
         run: |
-          echo "Installing abigen for contract binding generation..."
-          go install github.com/ethereum/go-ethereum/cmd/abigen@latest
+          # Bindings must compile against the go-ethereum version in go.mod
+          GETH_VERSION=$(cd go && go list -m -f '{{.Version}}' github.com/ethereum/go-ethereum)
+          echo "Installing abigen $GETH_VERSION for contract binding generation..."
+          go install "github.com/ethereum/go-ethereum/cmd/abigen@$GETH_VERSION"
 
       - name: Install Dependencies
         run: |

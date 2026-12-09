@@ -28,7 +28,7 @@ make test               # go test ./...
 make test-abi           # Verify bindings match current ABIs
 ```
 
-Prerequisites: Foundry, jq (1.7+), git submodules, and `abigen` (`go install github.com/ethereum/go-ethereum/cmd/abigen@latest`) for Go codegen.
+Prerequisites: Foundry, jq (1.7+), git submodules, and `abigen` at the go-ethereum version pinned in `go/go.mod` (`cd go && go install github.com/ethereum/go-ethereum/cmd/abigen@$(go list -m -f '{{.Version}}' github.com/ethereum/go-ethereum)`) for Go codegen. A newer `abigen` emits bindings that do not compile against the pinned library.
 
 ## Structure
 
