@@ -21,7 +21,6 @@ import {FilecoinPayV1, IValidator} from "@fws-payments/FilecoinPayV1.sol";
 import {MockERC20, MockPDPVerifier} from "./mocks/SharedMocks.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Errors} from "../src/Errors.sol";
-import {Errors as PaymentsErrors} from "@fws-payments/Errors.sol";
 import {
     DATASET_FEE_PER_EPOCH,
     DATASET_FEE_PER_MONTH,
@@ -1096,10 +1095,7 @@ contract FilecoinWarmStorageServiceTest is FilecoinWarmStorageServiceFixture {
         uint256 depositAmount = 10e18; // 10 USDFC (plenty of funds)
 
         uint256 minimumRatePerEpoch = DATASET_FEE_PER_EPOCH;
-        // Forge zero-fee build: DATASET_FEE_PER_EPOCH is zero, so creation needs no rate allowance. A zero
-        // allowance passes the creation check, and FilecoinPay rejects it once the first piece sets a rate.
-        assertEq(minimumRatePerEpoch, 0, "zero-fee build has no rate floor at creation");
-        uint256 insufficientRateAllowance = minimumRatePerEpoch;
+        uint256 insufficientRateAllowance = minimumRatePerEpoch - 1; // Just below minimum
 
         // Transfer tokens and set up approvals
         mockUSDFC.safeTransfer(testClient, depositAmount);
@@ -1136,30 +1132,20 @@ contract FilecoinWarmStorageServiceTest is FilecoinWarmStorageServiceFixture {
             createData.signature
         );
 
-        makeSignaturePass(testClient);
-        vm.prank(serviceProvider);
-        uint256 dataSetId = mockPDPVerifier.createDataSet(pdpServiceWithPayments, encodedCreateData);
-
-        Cids.Cid[] memory pieces = new Cids.Cid[](1);
-        pieces[0] = Cids.CommPv2FromDigest(0, 35, keccak256("insufficient-rate"));
+        // Expect revert with InsufficientRateAllowance error
         makeSignaturePass(testClient);
         vm.expectRevert(
             abi.encodeWithSelector(
-                PaymentsErrors.OperatorRateAllowanceExceeded.selector,
+                Errors.InsufficientRateAllowance.selector,
+                testClient,
+                address(pdpServiceWithPayments),
                 insufficientRateAllowance,
-                _rateForLeaves(Cids.leafCount(0, 35))
+                0, // rateUsage is 0 initially
+                minimumRatePerEpoch
             )
         );
-        mockPDPVerifier.addPieces(
-            pdpServiceWithPayments,
-            dataSetId,
-            0,
-            pieces,
-            nextClientDataSetId++,
-            FAKE_SIGNATURE,
-            new string[](0),
-            new string[](0)
-        );
+        vm.prank(serviceProvider);
+        mockPDPVerifier.createDataSet(pdpServiceWithPayments, encodedCreateData);
     }
 
     function testOperatorApproval_InsufficientLockupAllowance() public {

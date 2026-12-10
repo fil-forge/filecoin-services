@@ -16,9 +16,7 @@ uint256 constant EPOCHS_PER_MONTH = EPOCHS_PER_DAY * 30;
 
 // USDFC has 18 decimals, so $1 = 10**18 (a.k.a. ether)
 uint256 constant STORAGE_PRICE_PER_TIB_PER_MONTH = (5 * 10 ** TOKEN_DECIMALS) / 2; // 2.5 USDFC
-// Forge zero-fee build of FWSS v1.7.0: the data set fee and the operation fees are zero, so FWSS does not
-// reimburse provider gas. Upstream v1.7.0 values are kept in the line comments.
-uint256 constant DATASET_FEE_PER_MONTH = 0; // upstream: 0.12 USDFC
+uint256 constant DATASET_FEE_PER_MONTH = (12 * 10 ** TOKEN_DECIMALS) / 100; // 0.12 USDFC
 uint256 constant DATASET_FEE_PER_EPOCH = DATASET_FEE_PER_MONTH / EPOCHS_PER_MONTH;
 
 uint256 constant CDN_EGRESS_PRICE_PER_TIB = 7 * 10 ** TOKEN_DECIMALS; // 7 USDFC per TiB
@@ -29,18 +27,19 @@ uint256 constant DEFAULT_CACHE_MISS_LOCKUP_AMOUNT = (3 * 10 ** TOKEN_DECIMALS) /
 
 uint256 constant SERVICE_COMMISSION_BPS = 0;
 
-// Operation fees (one-time, paid from the lifecycle reserve on the PDP rail). Zero in this build.
-// The upstream values in the line comments were recalibrated 2026-08: 10x headroom at the
-// post-FIP-0115-era effective gas price (1.912M attoFIL/gas, tx-weighted average 2026-05-27..2026-08-17),
-// gas measured on the with-metadata path, plus a 150M-gas budget for the per-data-set authorizer (#536)
+// Operation fees (one-time, paid from the lifecycle reserve on the PDP rail).
+// Recalibrated 2026-08: 10x headroom at the post-FIP-0115-era effective gas price
+// (1.912M attoFIL/gas, tx-weighted average 2026-05-27..2026-08-17), gas measured on the
+// with-metadata path, plus a 150M-gas budget for the per-data-set authorizer (#536)
 // in every authorizer-gated fee. Derivation: docs/pricing-rationale.md section 3.
-uint256 constant CREATE_DATA_SET_FEE = 0; // upstream: $0.025 per dataset created
+uint256 constant CREATE_DATA_SET_FEE = (25 * 10 ** TOKEN_DECIMALS) / 1000; // $0.025 per dataset created
+// Forge build of FWSS v1.7.0: the add-pieces and piece-removal fees are zero. Upstream values are in the line comments.
 uint256 constant ADD_PIECES_BASE_FEE = 0; // upstream: $0.008 base per addPieces call (incl. authorizer budget)
 uint256 constant ADD_PIECES_PER_PIECE_FEE = 0; // upstream: $0.003 per piece added
 uint256 constant SCHEDULE_PIECE_REMOVALS_FEE = 0; // upstream: $0.007 per schedulePieceRemovals call (incl. authorizer budget)
-uint256 constant TERMINATE_FEE = 0; // upstream: $0.006 per user-initiated termination (incl. authorizer budget)
+uint256 constant TERMINATE_FEE = (6 * 10 ** TOKEN_DECIMALS) / 1000; // $0.006 per user-initiated termination (incl. authorizer budget)
 
-// Lifecycle reserve: fixed lockup on the PDP rail covering per-op fees during wind-down (unchanged from upstream)
+// Lifecycle reserve: fixed lockup on the PDP rail covering per-op fees during wind-down
 uint256 constant LIFECYCLE_RESERVE_TARGET = (5 * 10 ** TOKEN_DECIMALS) / 10; // $0.50
 // Replenish when the reserve would drop below this after paying pending fees.
 uint256 constant REPLENISH_THRESHOLD = (25 * 10 ** TOKEN_DECIMALS) / 1000; // $0.025
