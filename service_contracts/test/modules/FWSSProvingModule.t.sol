@@ -15,6 +15,7 @@ import {FWSSConfigModule} from "../../src/modules/FWSSConfigModule.sol";
 import {FWSSProvingModule} from "../../src/modules/FWSSProvingModule.sol";
 import {FilecoinWarmStorageServiceFixture} from "../helpers/FilecoinWarmStorageServiceFixture.sol";
 import {_combinedMonthlyStorageRate} from "../helpers/StoragePricingHelpers.sol";
+import {SCHEDULE_PIECE_REMOVALS_FEE} from "../../src/lib/PriceListUSDFC.sol";
 
 contract FWSSProvingModuleTest is FilecoinWarmStorageServiceFixture {
     FWSSProvingModule internal provingModule;
@@ -486,7 +487,11 @@ contract FWSSProvingModuleTest is FilecoinWarmStorageServiceFixture {
         _nextProvingPeriod(dataSetId, deadline, 2 * pieceLeaves);
 
         _scheduleRemovalOfPieceOne(dataSetId);
-        assertGt(pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments, 0, "removal fee is pending");
+        assertEq(
+            pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments,
+            SCHEDULE_PIECE_REMOVALS_FEE,
+            "removal fee is pending"
+        );
         mockPDPVerifier.setDataSetLeafCount(dataSetId, pieceLeaves);
 
         vm.roll(deadline + 1);
@@ -506,7 +511,11 @@ contract FWSSProvingModuleTest is FilecoinWarmStorageServiceFixture {
         uint256 pieceLeaves = Cids.leafCount(0, 35);
 
         _scheduleRemovalOfPieceOne(dataSetId);
-        assertGt(pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments, 0, "removal fee is pending");
+        assertEq(
+            pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments,
+            SCHEDULE_PIECE_REMOVALS_FEE,
+            "removal fee is pending"
+        );
         mockPDPVerifier.setDataSetLeafCount(dataSetId, pieceLeaves);
 
         (uint64 provingPeriod,,,) = pdpServiceWithPayments.getPDPConfig();
