@@ -86,14 +86,8 @@ contract ZeroPieceFeesTest is FilecoinWarmStorageServiceFixture {
     }
 
     function test_sixDecimalTermsLifecycle_piecesFree_otherFeesCharged() public {
-        ZeroPieceFeesSixDecimalToken token = new ZeroPieceFeesSixDecimalToken();
-        bytes32 termsId = FWSSStorageTermsModule(address(pdpServiceWithPayments))
-            .registerStorageTerms(
-                StorageTerms({
-                token: address(token), tokenDecimals: 6, salt: bytes32(0), pricePerTiBPerMonth: 2_500_000
-            })
-            );
-        _lifecycle(IERC20(address(token)), termsId, 6, 2_500_000, 10e6);
+        (IERC20 token, bytes32 termsId) = _sixDecimalTerms();
+        _lifecycle(token, termsId, 6, 2_500_000, 10e6);
     }
 
     // The creation check reserves rate allowance for the data set fee on top of the payer's current usage.
@@ -180,30 +174,13 @@ contract ZeroPieceFeesTest is FilecoinWarmStorageServiceFixture {
     // termination.
 
     function test_preexistingLowReserve_replenishedOnNextAdd() public {
-        address payer = makeAddr("lowReservePayer");
-        _fund(mockUSDFC, payer, 100e18, 100e18, 100e18);
-        Live memory l = _createWithPieces(payer);
-        uint256 rateBefore = payments.getRail(l.railId).paymentRate;
-        uint256 lowReserve = REPLENISH_THRESHOLD - 1;
-        _seedFeeState(l.dataSetId, 0, lowReserve);
-        (, uint256 lockupBefore,,) = payments.accounts(mockUSDFC, payer);
-        uint256 payeeFunds = _funds(mockUSDFC, l.payee);
+        _lowReserveReplenishedOnNextAdd(mockUSDFC, bytes32(0), 18, STORAGE_PRICE_PER_TIB_PER_MONTH);
+    }
 
-        _addBatch(payer, l.dataSetId, BATCH, 1);
-
-        DataSetInfoView memory info = pdpServiceWithPayments.getDataSet(l.dataSetId);
-        assertEq(info.lifecycleReserveBalance, LIFECYCLE_RESERVE_TARGET, "reserve replenished to target");
-        assertEq(payments.getRail(l.railId).lockupFixed, LIFECYCLE_RESERVE_TARGET, "lockupFixed mirrors");
-        assertEq(info.pendingOneTimePayments, 0);
-        uint256 newRate = payments.getRail(l.railId).paymentRate;
-        assertEq(newRate, _rate((BATCH + 1) * PIECE_LEAVES, STORAGE_PRICE_PER_TIB_PER_MONTH, 18));
-        (, uint256 lockupAfter,,) = payments.accounts(mockUSDFC, payer);
-        assertEq(
-            lockupAfter - lockupBefore,
-            (LIFECYCLE_RESERVE_TARGET - lowReserve) + (newRate - rateBefore) * DEFAULT_LOCKUP_PERIOD,
-            "payer locks the top-up and the new storage lockup"
-        );
-        assertEq(_funds(mockUSDFC, l.payee), payeeFunds, "the top-up is not paid out");
+    // The trigger and the top-up target are scaled to the token's decimals.
+    function test_sixDecimalPreexistingLowReserve_replenishedOnNextAdd() public {
+        (IERC20 token, bytes32 termsId) = _sixDecimalTerms();
+        _lowReserveReplenishedOnNextAdd(token, termsId, 6, 2_500_000);
     }
 
     function test_preexistingLowReserve_removalRevertsWhenPayerCannotReplenish() public {
@@ -406,13 +383,46 @@ contract ZeroPieceFeesTest is FilecoinWarmStorageServiceFixture {
         );
     }
 
+    function _lowReserveReplenishedOnNextAdd(IERC20 token, bytes32 termsId, uint8 decimals, uint256 price) internal {
+        address payer = makeAddr("lowReservePayer");
+        uint256 deposit = _scale(100e18, decimals);
+        _fund(token, payer, deposit, deposit, deposit);
+        Live memory l = _createWithPieces(payer, termsId);
+        uint256 rateBefore = payments.getRail(l.railId).paymentRate;
+        uint256 target = _scale(LIFECYCLE_RESERVE_TARGET, decimals);
+        uint256 lowReserve = _scale(REPLENISH_THRESHOLD, decimals) - 1;
+        _seedFeeState(l.dataSetId, 0, lowReserve);
+        (, uint256 lockupBefore,,) = payments.accounts(token, payer);
+        uint256 payeeFunds = _funds(token, l.payee);
+
+        _addBatch(payer, l.dataSetId, BATCH, 1);
+
+        DataSetInfoView memory info = pdpServiceWithPayments.getDataSet(l.dataSetId);
+        assertEq(info.lifecycleReserveBalance, target, "reserve replenished to target");
+        assertEq(payments.getRail(l.railId).lockupFixed, target, "lockupFixed mirrors");
+        assertEq(info.pendingOneTimePayments, 0);
+        uint256 newRate = payments.getRail(l.railId).paymentRate;
+        assertEq(newRate, _rate((BATCH + 1) * PIECE_LEAVES, price, decimals));
+        (, uint256 lockupAfter,,) = payments.accounts(token, payer);
+        assertEq(
+            lockupAfter - lockupBefore,
+            (target - lowReserve) + (newRate - rateBefore) * DEFAULT_LOCKUP_PERIOD,
+            "payer locks the top-up and the new storage lockup"
+        );
+        assertEq(_funds(token, l.payee), payeeFunds, "the top-up is not paid out");
+    }
+
     // Creates a USDFC data set with BATCH pieces and starts proving.
     function _createWithPieces(address payer) internal returns (Live memory l) {
+        return _createWithPieces(payer, bytes32(0));
+    }
+
+    // Creates a data set under the given terms (zero for USDFC) with BATCH pieces and starts proving.
+    function _createWithPieces(address payer, bytes32 termsId) internal returns (Live memory l) {
         makeSignaturePass(payer);
         vm.prank(sp1);
-        l.dataSetId = mockPDPVerifier.createDataSet(
-            PDPListener(address(pdpServiceWithPayments)), _createPayload(payer, bytes32(0))
-        );
+        l.dataSetId =
+            mockPDPVerifier.createDataSet(PDPListener(address(pdpServiceWithPayments)), _createPayload(payer, termsId));
         l.railId = pdpServiceWithPayments.getDataSet(l.dataSetId).pdpRailId;
         l.payee = payments.getRail(l.railId).to;
         _addBatch(payer, l.dataSetId, 0, BATCH);
@@ -473,6 +483,16 @@ contract ZeroPieceFeesTest is FilecoinWarmStorageServiceFixture {
         assertEq(info.pendingOneTimePayments, pending, string.concat(step, ": pendingOneTimePayments"));
         assertEq(info.lifecycleReserveBalance, reserve, string.concat(step, ": reserve"));
         assertEq(payments.getRail(r.railId).lockupFixed, reserve, string.concat(step, ": lockupFixed mirrors"));
+    }
+
+    function _sixDecimalTerms() internal returns (IERC20 token, bytes32 termsId) {
+        token = IERC20(address(new ZeroPieceFeesSixDecimalToken()));
+        termsId = FWSSStorageTermsModule(address(pdpServiceWithPayments))
+            .registerStorageTerms(
+                StorageTerms({
+                token: address(token), tokenDecimals: 6, salt: bytes32(0), pricePerTiBPerMonth: 2_500_000
+            })
+            );
     }
 
     function _scale(uint256 amount, uint8 decimals) internal pure returns (uint256) {
