@@ -8,6 +8,7 @@ import {FilecoinPayV1, IValidator} from "@fws-payments/FilecoinPayV1.sol";
 import {FWSSOwnable} from "../../src/lib/FWSSOwnable.sol";
 import {IFilecoinWarmStorageService} from "../../src/interfaces/IFilecoinWarmStorageService.sol";
 import {CHALLENGES_PER_PROOF} from "../../src/lib/FWSSConstants.sol";
+import {SCHEDULE_PIECE_REMOVALS_FEE} from "../../src/lib/PriceListUSDFC.sol";
 import {DataSetInfoView} from "../../src/lib/FWSSViewTypes.sol";
 import {Errors} from "../../src/Errors.sol";
 import {IFWSSConfig} from "../../src/interfaces/IFWSSConfig.sol";
@@ -474,7 +475,8 @@ contract FWSSProvingModuleTest is FilecoinWarmStorageServiceFixture {
     }
 
     /// @dev The removal fee is still pending here, so the fee alone would trigger the update; the removal must be
-    ///      consumed in the same call or the next period refreshes the rate again.
+    ///      consumed in the same call or the next period refreshes the rate again. In this build the removal fee is
+    ///      zero; test/ZeroPieceFees.t.sol covers the ordering with a fee pending.
     function testNextProvingPeriod_ConsumesPieceRemovalsWhenFeesArePending() public {
         uint256 dataSetId = createDataSetForServiceProviderTest(sp1, client, "Removal with fee");
         _addPiece(dataSetId, 0, "piece-a");
@@ -486,7 +488,11 @@ contract FWSSProvingModuleTest is FilecoinWarmStorageServiceFixture {
         _nextProvingPeriod(dataSetId, deadline, 2 * pieceLeaves);
 
         _scheduleRemovalOfPieceOne(dataSetId);
-        assertGt(pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments, 0, "removal fee is pending");
+        assertEq(
+            pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments,
+            SCHEDULE_PIECE_REMOVALS_FEE,
+            "removal fee is pending"
+        );
         mockPDPVerifier.setDataSetLeafCount(dataSetId, pieceLeaves);
 
         vm.roll(deadline + 1);
@@ -506,7 +512,11 @@ contract FWSSProvingModuleTest is FilecoinWarmStorageServiceFixture {
         uint256 pieceLeaves = Cids.leafCount(0, 35);
 
         _scheduleRemovalOfPieceOne(dataSetId);
-        assertGt(pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments, 0, "removal fee is pending");
+        assertEq(
+            pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments,
+            SCHEDULE_PIECE_REMOVALS_FEE,
+            "removal fee is pending"
+        );
         mockPDPVerifier.setDataSetLeafCount(dataSetId, pieceLeaves);
 
         (uint64 provingPeriod,,,) = pdpServiceWithPayments.getPDPConfig();

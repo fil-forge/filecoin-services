@@ -33,9 +33,10 @@ uint256 constant SERVICE_COMMISSION_BPS = 0;
 // with-metadata path, plus a 150M-gas budget for the per-data-set authorizer (#536)
 // in every authorizer-gated fee. Derivation: docs/pricing-rationale.md section 3.
 uint256 constant CREATE_DATA_SET_FEE = (25 * 10 ** TOKEN_DECIMALS) / 1000; // $0.025 per dataset created
-uint256 constant ADD_PIECES_BASE_FEE = (8 * 10 ** TOKEN_DECIMALS) / 1000; // $0.008 base per addPieces call (incl. authorizer budget)
-uint256 constant ADD_PIECES_PER_PIECE_FEE = (3 * 10 ** TOKEN_DECIMALS) / 1000; // $0.003 per piece added
-uint256 constant SCHEDULE_PIECE_REMOVALS_FEE = (7 * 10 ** TOKEN_DECIMALS) / 1000; // $0.007 per schedulePieceRemovals call (incl. authorizer budget)
+// Forge build of FWSS v1.7.0: the add-pieces and piece-removal fees are zero. Upstream values are in the line comments.
+uint256 constant ADD_PIECES_BASE_FEE = 0; // upstream: $0.008 base per addPieces call (incl. authorizer budget)
+uint256 constant ADD_PIECES_PER_PIECE_FEE = 0; // upstream: $0.003 per piece added
+uint256 constant SCHEDULE_PIECE_REMOVALS_FEE = 0; // upstream: $0.007 per schedulePieceRemovals call (incl. authorizer budget)
 uint256 constant TERMINATE_FEE = (6 * 10 ** TOKEN_DECIMALS) / 1000; // $0.006 per user-initiated termination (incl. authorizer budget)
 
 // Lifecycle reserve: fixed lockup on the PDP rail covering per-op fees during wind-down

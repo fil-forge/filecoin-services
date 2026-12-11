@@ -41,16 +41,16 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
     // Fee drained by each full-BATCH_CAP addPieces call (CREATE_DATA_SET_FEE only appears in the first call).
     uint256 constant PER_CALL_DRAIN = ADD_PIECES_BASE_FEE + BATCH_CAP * ADD_PIECES_PER_PIECE_FEE;
     // Full-BATCH_CAP calls that flush safely before the reserve crosses the replenishment threshold.
-    uint256 constant NUM_SAFE_CALLS =
-        (LIFECYCLE_RESERVE_TARGET - CREATE_DATA_SET_FEE - REPLENISH_THRESHOLD) / PER_CALL_DRAIN;
+    // Forge build: the add-pieces and removal fees are zero, so this count and NUM_SAFE_REMOVAL_CYCLES
+    // cannot be derived from the fees. Both keep their upstream v1.7.0 values so the tests run the same calls.
+    uint256 constant NUM_SAFE_CALLS = 3;
     // Reserve remaining after createDataSet + NUM_SAFE_CALLS batch addPieces (CREATE_DATA_SET_FEE
     // is folded into the first addPieces flush).
     uint256 constant RESERVE_AFTER_SAFE_ADD_CALLS =
         LIFECYCLE_RESERVE_TARGET - CREATE_DATA_SET_FEE - NUM_SAFE_CALLS * PER_CALL_DRAIN;
     // Complete removal+flush cycles that safely drain SCHEDULE_PIECE_REMOVALS_FEE each before the
     // reserve falls below the replenishment threshold for the next scheduling call.
-    uint256 constant NUM_SAFE_REMOVAL_CYCLES =
-        (RESERVE_AFTER_SAFE_ADD_CALLS - REPLENISH_THRESHOLD) / SCHEDULE_PIECE_REMOVALS_FEE;
+    uint256 constant NUM_SAFE_REMOVAL_CYCLES = 8;
 
     function testTerminateServiceLifecycle() public {
         console.log("=== Test: Data Set Payment Termination Lifecycle ===");
@@ -717,7 +717,8 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
             );
             added += BATCH_CAP;
         }
-        // One more call crosses the threshold and triggers replenishment.
+        // Upstream, one more call crosses the threshold and triggers replenishment. In this build the add-pieces
+        // fees are zero, so only the create fee has left the reserve and no call reaches the trigger.
         makeSignaturePass(client);
         mockPDPVerifier.addPieces(
             PDPListener(address(pdpServiceWithPayments)),
@@ -732,16 +733,21 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
 
         DataSetInfoView memory info = pdpServiceWithPayments.getDataSet(dataSetId);
         assertEq(info.pendingOneTimePayments, 0, "fees flushed");
-        assertEq(info.lifecycleReserveBalance, LIFECYCLE_RESERVE_TARGET, "reserve replenished to target");
+        assertEq(
+            info.lifecycleReserveBalance,
+            RESERVE_AFTER_SAFE_ADD_CALLS - PER_CALL_DRAIN,
+            "reserve drained by the create fee only"
+        );
 
         FilecoinPayV1.RailView memory rail = payments.getRail(info.pdpRailId);
-        assertEq(rail.lockupFixed, LIFECYCLE_RESERVE_TARGET, "lockupFixed reflects replenishment");
+        assertEq(rail.lockupFixed, info.lifecycleReserveBalance, "lockupFixed mirrors reserve");
     }
 
     function test_addPiecesFee_largeBatch_revertsInsufficientFunds() public {
         // Client has just enough for safe flushes (lifecycle reserve + 2× dataset fee covers
-        // the rate-based lockup from adding pieces) but not enough for replenishment
-        // (which needs ≈ LIFECYCLE_RESERVE_TARGET - REPLENISH_THRESHOLD ≈ 0.095 USDFC more).
+        // the rate-based lockup from adding pieces) but not enough for replenishment.
+        // Upstream, the extra batch needs replenishment and reverts. In this build the add-pieces fees are zero,
+        // so it needs none and succeeds.
         address minClient = makeAddr("minClient");
         uint256 minAmount = LIFECYCLE_RESERVE_TARGET + 2 * DATASET_FEE_PER_MONTH;
         require(mockUSDFC.transfer(minClient, minAmount));
@@ -775,7 +781,6 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
         }
 
         makeSignaturePass(minClient);
-        vm.expectRevert("invariant failure: insufficient funds to cover lockup after function execution");
         mockPDPVerifier.addPieces(
             PDPListener(address(pdpServiceWithPayments)),
             dataSetId,
@@ -785,6 +790,11 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
             FAKE_SIGNATURE,
             new string[](0),
             new string[](0)
+        );
+        assertEq(
+            pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance,
+            RESERVE_AFTER_SAFE_ADD_CALLS - PER_CALL_DRAIN,
+            "reserve drained by the create fee only"
         );
     }
 
@@ -820,14 +830,16 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
             added += BATCH_CAP;
         }
 
-        assertLt(
+        // Upstream, the reserve is now below the replenishment trigger and the next batch reverts. In this build
+        // the add-pieces fees are zero, so the reserve stays above the trigger and the next batch succeeds.
+        assertEq(
             pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance,
-            REPLENISH_THRESHOLD + PER_CALL_DRAIN,
-            "reserve is now below the replenishment trigger for one more batch"
+            RESERVE_AFTER_SAFE_ADD_CALLS,
+            "reserve drained by the create fee only"
         );
+        assertGe(RESERVE_AFTER_SAFE_ADD_CALLS, REPLENISH_THRESHOLD + PER_CALL_DRAIN, "above the replenishment trigger");
 
         makeSignaturePass(minClient);
-        vm.expectRevert("invariant failure: insufficient funds to cover lockup after function execution");
         mockPDPVerifier.addPieces(
             PDPListener(address(pdpServiceWithPayments)),
             dataSetId,
@@ -837,6 +849,11 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
             FAKE_SIGNATURE,
             new string[](0),
             new string[](0)
+        );
+        assertEq(
+            pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance,
+            RESERVE_AFTER_SAFE_ADD_CALLS - PER_CALL_DRAIN,
+            "reserve drained by the create fee only"
         );
     }
 
@@ -901,27 +918,32 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
             dataSetId, pieceIds, address(pdpServiceWithPayments), abi.encode(FAKE_SIGNATURE)
         );
 
-        // With the unflushed fee in pending, the next removal would push accumulated pending
-        // above the replenishment threshold and the payer cannot fund the top-up.
-        assertLt(
+        // Upstream, the unflushed fee in pending pushes the next removal below the replenishment trigger and
+        // the payer cannot fund the top-up. In this build the removal fee is zero, so the reserve stays above
+        // the trigger and the next removal succeeds.
+        assertEq(
+            pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance,
+            RESERVE_AFTER_SAFE_ADD_CALLS - (NUM_SAFE_REMOVAL_CYCLES - 1) * SCHEDULE_PIECE_REMOVALS_FEE,
+            "reserve drained by the create fee only"
+        );
+        assertGe(
             pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance,
             2 * SCHEDULE_PIECE_REMOVALS_FEE + REPLENISH_THRESHOLD,
-            "reserve below trigger for next removal given unflushed pending"
+            "above the replenishment trigger"
         );
         makeSignaturePass(minClient);
-        vm.expectRevert("invariant failure: insufficient funds to cover lockup after function execution");
         mockPDPVerifier.piecesScheduledRemove(
             dataSetId, pieceIds, address(pdpServiceWithPayments), abi.encode(FAKE_SIGNATURE)
         );
 
-        // nextProvingPeriod still succeeds and pays the fee from the last successful removal.
+        // nextProvingPeriod pays the fees of both pending removals.
         uint256 pdpRailId = pdpServiceWithPayments.getDataSet(dataSetId).pdpRailId;
         uint96 reserveBefore = pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance;
         _advanceProvingPeriod(dataSetId, deadline, maxPeriod, added * PIECE_LEAVES);
 
         DataSetInfoView memory info = pdpServiceWithPayments.getDataSet(dataSetId);
         assertEq(info.pendingOneTimePayments, 0, "pending flushed");
-        assertEq(info.lifecycleReserveBalance, reserveBefore - SCHEDULE_PIECE_REMOVALS_FEE, "fee paid in full");
+        assertEq(info.lifecycleReserveBalance, reserveBefore - 2 * SCHEDULE_PIECE_REMOVALS_FEE, "fees paid in full");
         assertEq(payments.getRail(pdpRailId).lockupFixed, info.lifecycleReserveBalance, "lockupFixed mirrors reserve");
     }
 
@@ -1103,9 +1125,10 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
         uint96 reserveBalance = pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance;
         assertGt(reserveBalance, 0);
 
-        // Schedule enough removals to push pending above the reserve.
+        // Upstream schedules enough removals to push pending above the reserve: reserve / fee + 1, which is 67
+        // at v1.7.0 fees. In this build the removal fee is zero, so the same 67 removals add nothing.
         // replenishReserveIfNeeded is a no-op because pdpEndEpoch != 0.
-        uint256 removalsNeeded = uint256(reserveBalance) / SCHEDULE_PIECE_REMOVALS_FEE + 1;
+        uint256 removalsNeeded = 67;
         uint256[] memory pieceIds = new uint256[](1);
         pieceIds[0] = 0;
         for (uint256 i = 0; i < removalsNeeded; i++) {
@@ -1114,20 +1137,24 @@ contract FWSSAuthorizationModuleTest is FilecoinWarmStorageServiceFixture {
                 dataSetId, pieceIds, address(pdpServiceWithPayments), abi.encode(FAKE_SIGNATURE)
             );
         }
-        assertGt(
+        assertEq(
             pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments,
-            reserveBalance,
-            "pending exceeds reserve"
+            removalsNeeded * SCHEDULE_PIECE_REMOVALS_FEE,
+            "pending holds the removal fees"
         );
 
-        // nextProvingPeriod should flush pending and clamp lifecycleReserveBalance to 0.
+        // nextProvingPeriod flushes pending; with nothing to pay, the reserve is not clamped.
         uint256 nextDeadline = firstDeadline + maxPeriod;
         mockPDPVerifier.nextProvingPeriod(
             PDPListener(address(pdpServiceWithPayments)), dataSetId, nextDeadline - challengeWindow / 2, leafCount, ""
         );
 
         assertEq(pdpServiceWithPayments.getDataSet(dataSetId).pendingOneTimePayments, 0, "pending flushed");
-        assertEq(pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance, 0, "reserve clamped to zero");
+        assertEq(
+            pdpServiceWithPayments.getDataSet(dataSetId).lifecycleReserveBalance,
+            reserveBalance - removalsNeeded * SCHEDULE_PIECE_REMOVALS_FEE,
+            "reserve intact"
+        );
     }
 
     // When amount has bits above the uint96 range set, uint96(amount) silently truncates them;

@@ -12,6 +12,12 @@ import {FWSSStorageTermsModule} from "../src/modules/FWSSStorageTermsModule.sol"
 import {StorageTerms} from "../src/lib/StorageTerms.sol";
 import {DataSetInfoView} from "../src/lib/FWSSViewTypes.sol";
 import {Errors} from "../src/Errors.sol";
+import {
+    ADD_PIECES_BASE_FEE,
+    ADD_PIECES_PER_PIECE_FEE,
+    CREATE_DATA_SET_FEE,
+    SCHEDULE_PIECE_REMOVALS_FEE
+} from "../src/lib/PriceListUSDFC.sol";
 
 contract CreationSixDecimalToken is ERC20 {
     constructor() ERC20("Creation USD", "CUSD") {
@@ -147,8 +153,12 @@ contract StorageTermsCreationTest is FilecoinWarmStorageServiceFixture {
 
         info = pdpServiceWithPayments.getDataSet(id);
         assertEq(info.pendingOneTimePayments, 0);
-        assertEq(info.lifecycleReserveBalance, 464_000, "25k + 8k + 3k charged");
-        assertEq(payments.getRail(info.pdpRailId).lockupFixed, 464_000);
+        // Six-decimal create and one-piece add fees (25k + 8k + 3k at upstream v1.7.0 fees; the add fees are zero
+        // in this build).
+        uint256 reserveAfterAdd =
+            500_000 - (CREATE_DATA_SET_FEE + ADD_PIECES_BASE_FEE + ADD_PIECES_PER_PIECE_FEE) / 1e12;
+        assertEq(info.lifecycleReserveBalance, reserveAfterAdd, "create and add fees charged");
+        assertEq(payments.getRail(info.pdpRailId).lockupFixed, reserveAfterAdd);
 
         uint256[] memory pieceIds = new uint256[](1);
         pieceIds[0] = 0;
@@ -160,9 +170,11 @@ contract StorageTermsCreationTest is FilecoinWarmStorageServiceFixture {
         }
 
         info = pdpServiceWithPayments.getDataSet(id);
-        assertEq(info.pendingOneTimePayments, 441_000, "63 scaled removal fees remain pending");
-        assertEq(info.lifecycleReserveBalance, 941_000, "reserve replenishes in six-decimal units");
-        assertEq(payments.getRail(info.pdpRailId).lockupFixed, 941_000);
+        assertEq(info.pendingOneTimePayments, 63 * SCHEDULE_PIECE_REMOVALS_FEE / 1e12, "63 scaled removal fees pending");
+        // Upstream, the 63 pending removal fees (441k) cross the trigger and the reserve replenishes to 941k. In this
+        // build the removal fee is zero, so nothing is pending and the reserve keeps its post-add balance.
+        assertEq(info.lifecycleReserveBalance, reserveAfterAdd, "no replenishment without pending fees");
+        assertEq(payments.getRail(info.pdpRailId).lockupFixed, reserveAfterAdd);
     }
 
     function testDisabledSixDecimalTermsChargeSignedTermination() public {
@@ -203,7 +215,12 @@ contract StorageTermsCreationTest is FilecoinWarmStorageServiceFixture {
         DataSetInfoView memory info = pdpServiceWithPayments.getDataSet(id);
         FilecoinPayV1.RailView memory rail = payments.getRail(info.pdpRailId);
         assertEq(info.pendingOneTimePayments, 0, "earlier fees flushed");
-        assertEq(info.lifecycleReserveBalance, 47, "scaled create and add fees charged");
+        // Two-decimal create and one-piece add fees (2 + 1 at upstream v1.7.0 fees; the add fees are zero in this build).
+        assertEq(
+            info.lifecycleReserveBalance,
+            50 - CREATE_DATA_SET_FEE / 1e16 - (ADD_PIECES_BASE_FEE + ADD_PIECES_PER_PIECE_FEE) / 1e16,
+            "scaled create and add fees charged"
+        );
         assertEq(rail.paymentRate, 1, "nonzero streaming lockup");
         (, uint256 fundsBefore, uint256 availableBefore,) = payments.getAccountInfoIfSettled(currency, payer);
         assertLt(availableBefore, fundsBefore, "funds locked before termination");
